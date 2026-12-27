@@ -27,8 +27,11 @@ services:
       SECURE_COOKIE: "false" # local only, no HTTPS
       REQUIRE_ADMIN_APPROVAL: ${REQUIRE_ADMIN_APPROVAL:-true}
       SHOW_QUANTITIES: ${SHOW_QUANTITIES:-false}
+    volumes:
+      - photos:/data/photos
     depends_on:
       db:
         condition: service_healthy
 volumes:
   pgdata:
+  photos:

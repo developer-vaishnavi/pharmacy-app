@@ -89,14 +89,8 @@ func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	for _, v := range []string{in.Name, in.Address, in.HolderName, in.HolderAddress} {
-		if strings.TrimSpace(v) == "" {
-			fail(w, 400, "all pharmacy fields are required")
-			return
-		}
-	}
-	if !strings.Contains(in.Email, "@") || !phoneRe.MatchString(in.Phone) || len(in.Password) < 10 {
-		fail(w, 400, "need a valid email, 10-digit mobile and password of 10+ characters")
+	if msg := signupProblem(in); msg != "" {
+		fail(w, 400, msg)
 		return
 	}
 	var id string
@@ -106,9 +100,12 @@ func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
 	var pg *pgconn.PgError
 	switch {
 	case errors.As(err, &pg) && pg.Code == "23505":
-		fail(w, 409, "slug, email or mobile already in use")
-	case errors.As(err, &pg) && pg.Code == "23514":
-		fail(w, 400, "invalid slug or pharmacy type")
+		msg := map[string]string{
+			"pharmacies_slug_key": "This web address name is taken. Choose another.",
+			"users_email_key":     "This email already has an account. Log in instead.",
+			"users_phone_key":     "This mobile number already has an account. Log in instead.",
+		}[pg.ConstraintName]
+		fail(w, 409, msg)
 	case err != nil:
 		serverError(w, err)
 	default:
@@ -132,7 +129,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !checkPassword(hash, in.Password) {
-		fail(w, 401, "wrong email or password")
+		fail(w, 401, "Email or password is wrong. Check both, or use Mobile OTP.")
 		return
 	}
 	h.startSession(w, r, id)
@@ -147,8 +144,12 @@ func (h *Handler) otpRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "SMS is not set up yet")
 		return
 	}
-	if !phoneRe.MatchString(in.Phone) || !h.allow("otp:"+in.Phone, 5) {
-		fail(w, 429, "invalid number or too many requests")
+	if !phoneRe.MatchString(in.Phone) {
+		fail(w, 400, "Mobile number must be 10 digits starting with 6, 7, 8 or 9, without +91 or spaces.")
+		return
+	}
+	if !h.allow("otp:"+in.Phone, 5) {
+		fail(w, 429, "Too many code requests for this number. Wait 15 minutes and try again.")
 		return
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
@@ -178,7 +179,7 @@ func (h *Handler) otpVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == nil {
-		fail(w, 401, "wrong or expired code")
+		fail(w, 401, "The code is wrong, used or expired. Request a new code.")
 		return
 	}
 	h.startSession(w, r, *id)
@@ -221,15 +222,15 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "not logged in")
 		return
 	}
-	var slug, name, status string
+	var slug, name, status, kind string
 	err = db.WithPharmacy(r.Context(), h.DB, *pharmacy, func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), "SELECT slug, name, status FROM pharmacies").Scan(&slug, &name, &status)
+		return tx.QueryRow(r.Context(), "SELECT slug, name, status, type FROM pharmacies").Scan(&slug, &name, &status, &kind)
 	})
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	reply(w, 200, map[string]string{"slug": slug, "name": name, "status": status})
+	reply(w, 200, map[string]string{"slug": slug, "name": name, "status": status, "type": kind})
 }
 
 func (h *Handler) cookie(w http.ResponseWriter, value string, maxAge int) {

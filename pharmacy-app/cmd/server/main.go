@@ -10,6 +10,10 @@ import (
 	"pharmacy-app/internal/auth"
 	"pharmacy-app/internal/config"
 	"pharmacy-app/internal/db"
+	"pharmacy-app/internal/licence"
+	"pharmacy-app/internal/pharmacist"
+	"pharmacy-app/internal/price"
+	"pharmacy-app/internal/stock"
 	"pharmacy-app/internal/web"
 )
 
@@ -31,6 +35,11 @@ func main() {
 	}
 
 	s := &web.Server{BaseDomain: cfg.BaseDomain, App: app, Public: public,
+		StaticDir: "/web",
+		Price:     &price.Handler{DB: app},
+		Licence:   &licence.Handler{DB: app}, PhotoDir: "/data/photos", ShowQuantities: cfg.ShowQuantities,
+		Pharmacist: &pharmacist.Handler{DB: app, Dir: "/data/photos"},
+		Stock:      &stock.Handler{DB: app, ShowQuantities: cfg.ShowQuantities},
 		Auth: &auth.Handler{DB: app, LogOTP: os.Getenv("DEV_LOG_OTP") == "true",
 			SecureCookie: os.Getenv("SECURE_COOKIE") != "false"}}
 	srv := &http.Server{
